@@ -56,8 +56,12 @@ export function createCheckoutCommand(ctx: Ctx): Command {
         console.error("✗ --checkout-intent-id or --token is required");
         process.exit(1);
       }
+      if (opts.checkoutIntentId && !/^\d+$/.test(opts.checkoutIntentId)) {
+        console.error("✗ --checkout-intent-id must be a decimal identifier (ids exceed JS safe integers and travel as typed strings, issue #52)");
+        process.exit(1);
+      }
       const body: any = {};
-      if (opts.checkoutIntentId) body.checkoutIntentId = parseInt(opts.checkoutIntentId, 10);
+      if (opts.checkoutIntentId) body.checkoutIntentId = opts.checkoutIntentId;
       if (opts.token) body.token = opts.token;
       await run(ctx, "/api/checkout/getHotelCheckoutIntent", body);
     });
@@ -77,8 +81,12 @@ export function createCheckoutCommand(ctx: Ctx): Command {
     .option("--confirm", "Confirm execution of write operations", false)
     .action(async (opts) => {
       requireConfirm(ctx, "checkout payment start", opts.confirm);
+      if (!/^\d+$/.test(opts.checkoutIntentId)) {
+        console.error("✗ --checkout-intent-id must be a decimal identifier (ids exceed JS safe integers and travel as typed strings, issue #52)");
+        process.exit(1);
+      }
       const body: any = {
-        checkoutIntentId: parseInt(opts.checkoutIntentId, 10),
+        checkoutIntentId: opts.checkoutIntentId,
         paymentChannel: opts.paymentChannel,
         idempotencyKey: opts.idempotencyKey,
       };

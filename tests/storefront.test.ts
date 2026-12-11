@@ -6,7 +6,7 @@
  * isolated STAICLI_HOME and a stubbed global.fetch that records every request
  * path and body. Asserts the command tree, request shapes against the content
  * contracts (content/protocol/{news,community,tour_product,learning}.go —
- * including the nested `page:{}` on news/tours and numeric tourId/status),
+ * including the nested `page:{}` on news/tours and numeric status; tourId travels as the typed string (issue #52)),
  * the --confirm write guard (positive + negative), and client-side choices
  * rejection. No live environment; no secrets in fixtures.
  */
@@ -191,11 +191,11 @@ describe("storefront tours", () => {
     expect(captured[0]!.body).toEqual({ page: { pageNum: 1, pageSize: 10 }, status: 1 });
   });
 
-  it("get sends numeric {tourId} to /api/content/tourOps/getTour", async () => {
+  it("get sends {tourId} as the typed string to /api/content/tourOps/getTour", async () => {
     const r = await runCli(["storefront", "tours", "get", "--tour-id", "88"]);
     expect(r.exitCode).toBe(0);
     expect(captured[0]!.url).toBe(`${BASE}/api/content/tourOps/getTour`);
-    expect(captured[0]!.body).toEqual({ tourId: 88 });
+    expect(captured[0]!.body).toEqual({ tourId: "88" });
   });
 
   it("create parses --data JSON to /api/content/tourOps/createTour with --confirm", async () => {
@@ -210,11 +210,11 @@ describe("storefront tours", () => {
     expect(captured[0]!.body).toEqual(payload);
   });
 
-  it("publish sends numeric {tourId} to /api/content/tourOps/publishTour with --confirm", async () => {
+  it("publish sends {tourId} as the typed string to /api/content/tourOps/publishTour with --confirm", async () => {
     const r = await runCli(["storefront", "tours", "publish", "--tour-id", "88", "--confirm"]);
     expect(r.exitCode).toBe(0);
     expect(captured[0]!.url).toBe(`${BASE}/api/content/tourOps/publishTour`);
-    expect(captured[0]!.body).toEqual({ tourId: 88 });
+    expect(captured[0]!.body).toEqual({ tourId: "88" });
   });
 });
 

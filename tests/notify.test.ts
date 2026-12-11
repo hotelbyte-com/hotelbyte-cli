@@ -121,14 +121,14 @@ describe("notify templates", () => {
     expect(captured[0]!.body).toEqual({ page: 2, pageSize: 50, type: "email", scenario: "otp_verification" });
   });
 
-  it("get sends numeric {id} to /api/notify/getTemplate", async () => {
+  it("get sends {id} as the typed string to /api/notify/getTemplate", async () => {
     const r = await runCli(["notify", "templates", "get", "--id", "3"]);
     expect(r.exitCode).toBe(0);
     expect(captured[0]!.url).toBe(`${BASE}/api/notify/getTemplate`);
-    expect(captured[0]!.body).toEqual({ id: 3 });
+    expect(captured[0]!.body).toEqual({ id: "3" });
   });
 
-  it("create posts the CreateTemplateRequest contract with numeric channel/entity with --confirm", async () => {
+  it("create posts the CreateTemplateRequest contract with numeric channel and typed-string entity with --confirm", async () => {
     const r = await runCli([
       "notify", "templates", "create",
       "--name", "Ops alert",
@@ -147,7 +147,7 @@ describe("notify templates", () => {
       name: "Ops alert",
       content: "Hello {{name}}",
       subject: "Alert",
-      entityId: 9,
+      entityId: "9",
     });
   });
 
