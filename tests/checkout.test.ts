@@ -117,7 +117,7 @@ describe("checkout intents (CLI request shapes)", () => {
     expect(code).toBe(1);
     expect(captured).toHaveLength(0);
 
-    stubFetch({ checkoutIntentId: 9, payUrl: "https://pay/x", status: "awaiting_customer" });
+    stubFetch({ checkoutIntentId: "9", payUrl: "https://pay/x", status: "awaiting_customer" });
     await program().parseAsync(["checkout", "intents", "create", "--data", JSON.stringify(intentReq), "--confirm"], { from: "user" });
     expect(captured[0]?.url).toBe(`${BASE}/api/checkout/createHotelCheckoutIntent`);
     expect(captured[0]?.body).toEqual(intentReq);
@@ -129,11 +129,11 @@ describe("checkout intents (CLI request shapes)", () => {
     expect(captured).toHaveLength(0);
   });
 
-  it("get sends the advisor {checkoutIntentId} read as a number", async () => {
+  it("get sends the advisor {checkoutIntentId} read as the typed string", async () => {
     stubFetch({ status: "awaiting_customer", amount: { amount: "100.00", currency: "USD" } });
     await program().parseAsync(["checkout", "intents", "get", "--checkout-intent-id", "9"], { from: "user" });
     expect(captured[0]?.url).toBe(`${BASE}/api/checkout/getHotelCheckoutIntent`);
-    expect(captured[0]?.body).toEqual({ checkoutIntentId: 9 });
+    expect(captured[0]?.body).toEqual({ checkoutIntentId: "9" });
   });
 
   it("get sends the guest {token} projection", async () => {
@@ -171,7 +171,7 @@ describe("checkout write guard (--confirm)", () => {
     );
     expect(captured[0]?.url).toBe(`${BASE}/api/checkout/startHotelCheckoutPayment`);
     expect(captured[0]?.body).toEqual({
-      checkoutIntentId: 9,
+      checkoutIntentId: "9",
       paymentChannel: "stripe",
       idempotencyKey: "k1",
       advisorOrderReadConsent: { accepted: true, policyVersion: "v1" },
@@ -184,7 +184,7 @@ describe("checkout write guard (--confirm)", () => {
       ["checkout", "payment", "start", "--checkout-intent-id", "9", "--payment-channel", "stripe", "--idempotency-key", "k1", "--confirm"],
       { from: "user" },
     );
-    expect(captured[0]?.body).toEqual({ checkoutIntentId: 9, paymentChannel: "stripe", idempotencyKey: "k1" });
+    expect(captured[0]?.body).toEqual({ checkoutIntentId: "9", paymentChannel: "stripe", idempotencyKey: "k1" });
   });
 
   it("links expire posts an empty body to /api/checkout/expireStaleLinks with --confirm", async () => {

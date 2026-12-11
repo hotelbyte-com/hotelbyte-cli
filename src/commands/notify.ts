@@ -70,7 +70,11 @@ export function createNotifyCommand(ctx: Ctx): Command {
     .description("Get one template by ID")
     .requiredOption("--id <n>", "Template ID")
     .action(async (opts) => {
-      await run(ctx, "/api/notify/getTemplate", { id: parseInt(opts.id, 10) });
+      if (!/^\d+$/.test(opts.id)) {
+        console.error("✗ --id must be a decimal identifier (ids exceed JS safe integers and travel as typed strings, issue #52)");
+        process.exit(1);
+      }
+      await run(ctx, "/api/notify/getTemplate", { id: opts.id });
     });
 
   templates
@@ -94,7 +98,13 @@ export function createNotifyCommand(ctx: Ctx): Command {
       };
       if (opts.description) body.description = opts.description;
       if (opts.subject) body.subject = opts.subject;
-      if (opts.entityId !== undefined) body.entityId = parseInt(opts.entityId, 10);
+      if (opts.entityId !== undefined) {
+        if (!/^\d+$/.test(opts.entityId)) {
+          console.error("✗ --entity-id must be a decimal identifier (ids exceed JS safe integers and travel as typed strings, issue #52)");
+          process.exit(1);
+        }
+        body.entityId = opts.entityId;
+      }
       await run(ctx, "/api/notify/createTemplate", body);
     });
 

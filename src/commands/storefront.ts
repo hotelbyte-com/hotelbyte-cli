@@ -20,8 +20,10 @@
  * learning/listLessons + learning/getLesson. Request shapes follow
  * content/protocol/{news,community,tour_product,learning}.go: news and tours
  * take a nested `page:{pageNum,pageSize}`, community and learning embed a flat
- * PageReq; news/tours status filters are numeric codes; tourId is a numeric
- * uint64 on the wire; tour create carries the i18n/money payload via --data.
+ * PageReq; news/tours status filters are numeric codes; tourId travels as the
+ * exact decimal string the user typed — the server's types.ID accepts the JSON
+ * string form, so uint64 ids survive digit for digit (issue #52); tour create
+ * carries the i18n/money payload via --data.
  *
  * Write confirmation follows the `catalogs` guardrail model
  * (commands/catalogs.ts): known writes refuse to execute without --confirm.
@@ -133,7 +135,11 @@ export function createStorefrontCommand(ctx: Ctx): Command {
     .description("Get one tour product by ID (includes drafts)")
     .requiredOption("--tour-id <n>", "Tour ID")
     .action(async (opts) => {
-      await run(ctx, "/api/content/tourOps/getTour", { tourId: parseInt(opts.tourId, 10) });
+      if (!/^\d+$/.test(opts.tourId)) {
+        console.error("✗ --tour-id must be a decimal identifier (ids exceed JS safe integers and travel as typed strings, issue #52)");
+        process.exit(1);
+      }
+      await run(ctx, "/api/content/tourOps/getTour", { tourId: opts.tourId });
     });
 
   tours
@@ -153,7 +159,11 @@ export function createStorefrontCommand(ctx: Ctx): Command {
     .option("--confirm", "Confirm execution of write operations", false)
     .action(async (opts) => {
       requireConfirm(ctx, "storefront tours publish", opts.confirm);
-      await run(ctx, "/api/content/tourOps/publishTour", { tourId: parseInt(opts.tourId, 10) });
+      if (!/^\d+$/.test(opts.tourId)) {
+        console.error("✗ --tour-id must be a decimal identifier (ids exceed JS safe integers and travel as typed strings, issue #52)");
+        process.exit(1);
+      }
+      await run(ctx, "/api/content/tourOps/publishTour", { tourId: opts.tourId });
     });
 
   // ── learning (content/learning) ────────────────────────────────────────
