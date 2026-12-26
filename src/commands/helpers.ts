@@ -12,6 +12,7 @@
  * distinction to the user.
  */
 
+import { InvalidArgumentError } from "commander";
 import { loadProfile, clearTicket, clearMockSession, loadMockSession, type Profile } from "../core/config.ts";
 import { HttpClient, HotelByteError } from "../core/http.ts";
 import { authenticateOpenapi, authenticatePortal } from "../core/auth.ts";
@@ -149,4 +150,24 @@ export function parseJsonInput(value: string): unknown {
   } catch {
     return value;
   }
+}
+
+/** The order statuses by name, with the code the server filters by (hotel-be supplier/domain/order_status.go). */
+const ORDER_STATUSES = Object.entries({ confirming: 1, confirmed: 2, cancelled: 3, failed: 4, "cancel-failed": 5 });
+const ORDER_STATUS_NAMES = ORDER_STATUSES.map(([name]) => name).join(", ");
+
+export const ORDER_STATUS_HELP = `Comma-separated statuses: ${ORDER_STATUS_NAMES}`;
+
+/**
+ * Parse a --status-list value into codes; a code is taken as well as a name.
+ * A blank value, such as a script variable that was never set, is no filter.
+ */
+export function parseOrderStatuses(value: string): number[] | undefined {
+  if (!value.trim()) return undefined;
+  return value.split(",").map((part) => {
+    const status = part.trim().toLowerCase();
+    const known = ORDER_STATUSES.find(([name, code]) => status === name || status === String(code));
+    if (!known) throw new InvalidArgumentError(`"${part}" is not one of: ${ORDER_STATUS_NAMES}.`);
+    return known[1];
+  });
 }

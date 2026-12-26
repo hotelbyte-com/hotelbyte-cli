@@ -10,8 +10,8 @@
  * orders rebooking-pending       List pending rebooking approvals
  */
 
-import { Command } from "commander";
-import { run, parseJsonInput, type Ctx } from "./helpers.ts";
+import { Command, InvalidArgumentError } from "commander";
+import { run, parseJsonInput, parseOrderStatuses, ORDER_STATUS_HELP, type Ctx } from "./helpers.ts";
 
 export function createOrdersCommand(ctx: Ctx): Command {
   const orders = new Command("orders").description("Tenant order management");
@@ -21,11 +21,11 @@ export function createOrdersCommand(ctx: Ctx): Command {
     .description("List orders")
     .option("--page-num <n>", "Page number", "1")
     .option("--page-size <n>", "Page size", "20")
-    .option("--status-list <statuses>", "Comma-separated status filters")
+    .option("--status-list <statuses>", ORDER_STATUS_HELP, parseOrderStatuses)
     .option("--guest-name <name>", "Guest name filter")
     .action(async (opts) => {
       const body: any = { pageNum: parseInt(opts.pageNum), pageSize: parseInt(opts.pageSize) };
-      if (opts.statusList) body.statusList = opts.statusList.split(",");
+      if (opts.statusList) body.statusList = opts.statusList;
       if (opts.guestName) body.guestName = opts.guestName;
       await run(ctx, "/api/trade/tenant/listOrder", body);
     });
@@ -35,7 +35,7 @@ export function createOrdersCommand(ctx: Ctx): Command {
     .description("Get order details")
     .requiredOption("--order-id <id>", "Order ID")
     .action(async (opts) => {
-      await run(ctx, "/api/trade/tenant/detailOrder", { orderId: opts.orderId });
+      await run(ctx, "/api/trade/tenant/detailOrder", { platformOrderRefence: opts.orderId });
     });
 
   orders
@@ -49,11 +49,13 @@ export function createOrdersCommand(ctx: Ctx): Command {
     .command("label")
     .description("Apply a label to an order")
     .requiredOption("--order-id <id>", "Order ID")
-    .option("--label <text>", "Label text")
+    .requiredOption("--label <text>", "Label text", (text: string) => {
+      // The server drops a blank label and still answers success.
+      if (!text.trim()) throw new InvalidArgumentError("A label cannot be blank.");
+      return text;
+    })
     .action(async (opts) => {
-      const body: any = { orderId: opts.orderId };
-      if (opts.label) body.label = opts.label;
-      await run(ctx, "/api/trade/tenant/labelOrder", body);
+      await run(ctx, "/api/trade/tenant/labelOrder", { orderId: opts.orderId, addLabels: [opts.label] });
     });
 
   orders
@@ -62,7 +64,7 @@ export function createOrdersCommand(ctx: Ctx): Command {
     .requiredOption("--order-id <id>", "Order ID")
     .option("--reason <text>", "Cancellation reason")
     .action(async (opts) => {
-      const body: any = { orderId: opts.orderId };
+      const body: any = { platformReferenceNo: opts.orderId };
       if (opts.reason) body.reason = opts.reason;
       await run(ctx, "/api/trade/tenant/cancel", body);
     });

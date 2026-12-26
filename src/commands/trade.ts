@@ -8,7 +8,7 @@
  */
 
 import { Command } from "commander";
-import { run, parseJsonInput, type Ctx } from "./helpers.ts";
+import { run, parseJsonInput, parseOrderStatuses, ORDER_STATUS_HELP, type Ctx } from "./helpers.ts";
 
 export function createTradeCommand(ctx: Ctx): Command {
   const trade = new Command("trade").description("Bookings and order management");
@@ -58,7 +58,7 @@ export function createTradeCommand(ctx: Ctx): Command {
     .description("Query orders with optional filters")
     .option("--customer-reference-nos <refs>", "Comma-separated customer reference numbers")
     .option("--supplier-reference-nos <refs>", "Comma-separated supplier reference numbers")
-    .option("--status-list <statuses>", "Comma-separated status filters")
+    .option("--status-list <statuses>", ORDER_STATUS_HELP, parseOrderStatuses)
     .option("--guest-name <name>", "Guest name filter")
     .option("--room-count <n>", "Filter by room count", parseInt)
     .option("--sort-by <field>", "Sort field")
@@ -67,7 +67,7 @@ export function createTradeCommand(ctx: Ctx): Command {
       const body: any = {};
       if (opts.customerReferenceNos) body.customerReferenceNos = opts.customerReferenceNos.split(",");
       if (opts.supplierReferenceNos) body.supplierReferenceNos = opts.supplierReferenceNos.split(",");
-      if (opts.statusList) body.statusList = opts.statusList.split(",");
+      if (opts.statusList) body.statusList = opts.statusList;
       if (opts.guestName) body.guestName = opts.guestName;
       if (opts.roomCount !== undefined) body.roomCount = opts.roomCount;
       if (opts.sortBy) body.sortBy = opts.sortBy;
