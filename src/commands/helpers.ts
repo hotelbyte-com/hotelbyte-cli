@@ -160,8 +160,10 @@ export const ORDER_STATUS_HELP = `Comma-separated statuses: ${ORDER_STATUS_NAMES
 
 /**
  * Parse a --status-list value into codes; a code is taken as well as a name.
+ * A blank value, such as a script variable that was never set, is no filter.
  */
-export function parseOrderStatuses(value: string): number[] {
+export function parseOrderStatuses(value: string): number[] | undefined {
+  if (!value.trim()) return undefined;
   return value.split(",").map((part) => {
     const status = part.trim().toLowerCase();
     const known = ORDER_STATUSES.find(([name, code]) => status === name || status === String(code));

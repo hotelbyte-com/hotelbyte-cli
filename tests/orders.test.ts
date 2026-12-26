@@ -94,8 +94,10 @@ describe("order commands send the fields the server reads", () => {
       { pageNum: 1, pageSize: 20, statusList: [1, 3, 4, 5] },
     ],
     [["trade", "query-orders", "--status-list", "confirmed,3"], "/api/trade/queryOrders", { statusList: [2, 3] }],
+    [["orders", "list", "--status-list", ""], "/api/trade/tenant/listOrder", { pageNum: 1, pageSize: 20 }],
+    [["trade", "query-orders", "--status-list", " "], "/api/trade/queryOrders", {}],
   ] as [string[], string, Record<string, unknown>][]) {
-    it(args.join(" "), async () => {
+    it(args.map((arg) => (arg.trim() ? arg : `"${arg}"`)).join(" "), async () => {
       expect(await runCli(args)).toBe(0);
       expect(captured).toEqual([{ path, body }]);
     });
@@ -105,6 +107,13 @@ describe("order commands send the fields the server reads", () => {
     it(`refuses --status-list "${statuses}" before any request`, async () => {
       expect(await runCli(["orders", "list", "--status-list", statuses])).toBe(1);
       expect(await runCli(["trade", "query-orders", "--status-list", statuses])).toBe(1);
+      expect(captured).toEqual([]);
+    });
+  }
+
+  for (const label of [[], ["--label", ""], ["--label", " "]]) {
+    it(`refuses orders label with ${JSON.stringify(label)} before any request`, async () => {
+      expect(await runCli(["orders", "label", "--order-id", ORDER, ...label])).toBe(1);
       expect(captured).toEqual([]);
     });
   }

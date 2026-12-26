@@ -10,7 +10,7 @@
  * orders rebooking-pending       List pending rebooking approvals
  */
 
-import { Command } from "commander";
+import { Command, InvalidArgumentError } from "commander";
 import { run, parseJsonInput, parseOrderStatuses, ORDER_STATUS_HELP, type Ctx } from "./helpers.ts";
 
 export function createOrdersCommand(ctx: Ctx): Command {
@@ -49,11 +49,13 @@ export function createOrdersCommand(ctx: Ctx): Command {
     .command("label")
     .description("Apply a label to an order")
     .requiredOption("--order-id <id>", "Order ID")
-    .option("--label <text>", "Label text")
+    .requiredOption("--label <text>", "Label text", (text: string) => {
+      // The server drops a blank label and still answers success.
+      if (!text.trim()) throw new InvalidArgumentError("A label cannot be blank.");
+      return text;
+    })
     .action(async (opts) => {
-      const body: any = { orderId: opts.orderId };
-      if (opts.label) body.addLabels = [opts.label];
-      await run(ctx, "/api/trade/tenant/labelOrder", body);
+      await run(ctx, "/api/trade/tenant/labelOrder", { orderId: opts.orderId, addLabels: [opts.label] });
     });
 
   orders
