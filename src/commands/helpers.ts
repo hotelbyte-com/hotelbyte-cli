@@ -13,7 +13,7 @@
  */
 
 import { loadProfile, clearTicket, clearMockSession, loadMockSession, type Profile } from "../core/config.ts";
-import { HttpClient, HotelByteError } from "../core/http.ts";
+import { HttpClient, HotelByteError, isLoginRejected } from "../core/http.ts";
 import { authenticateOpenapi, authenticatePortal } from "../core/auth.ts";
 import { emit, error } from "../utils/output.ts";
 import { readFileSync } from "node:fs";
@@ -110,8 +110,7 @@ export async function withAuthRetry<T>(ctx: Ctx, attempt: (client: HttpClient) =
   try {
     return await attempt(await makeClient(ctx));
   } catch (e: any) {
-    const stale = e instanceof HotelByteError && (e.status === 401 || e.status === 1_00_00_0401);
-    if (!stale) throw e;
+    if (!isLoginRejected(e)) throw e;
     // Stale view-as session: drop ticket AND metadata so the retry falls back
     // to the caller's own identity (issue #44).
     clearMockSession(ctx.env());

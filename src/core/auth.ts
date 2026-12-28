@@ -16,6 +16,11 @@ import type { MockSession, Profile } from "./config.ts";
 import { saveMockSession, saveProfile } from "./config.ts";
 import { HttpClient, HotelByteError } from "./http.ts";
 
+/** Field names only: a sign-in answer can carry secrets, such as the key for setting up two-step verification. */
+function fieldsOf(resp: unknown): string {
+  return resp && typeof resp === "object" ? Object.keys(resp).join(", ") : typeof resp;
+}
+
 export function extractTicket(resp: any): string {
   if (resp && typeof resp === "object") {
     for (const key of ["ticket", "Ticket", "token", "access_token", "accessToken"]) {
@@ -30,7 +35,7 @@ export function extractTicket(resp: any): string {
       }
     }
   }
-  throw new HotelByteError(500, `Could not extract ticket from response: ${JSON.stringify(resp)}`, "auth");
+  throw new HotelByteError(500, `Could not extract ticket from response (fields: ${fieldsOf(resp)})`, "auth");
 }
 
 export async function authenticateOpenapi(profile: Profile): Promise<string> {
@@ -208,7 +213,7 @@ export async function mockStart(client: HttpClient, env: string, req: MockStartI
   });
   const token = resp && typeof resp === "object" ? (resp as any).token : undefined;
   if (typeof token !== "string" || !token) {
-    throw new HotelByteError(500, `Could not extract token from mockStart response: ${JSON.stringify(resp)}`, "/api/auth/mockStart");
+    throw new HotelByteError(500, `Could not extract token from mockStart response (fields: ${fieldsOf(resp)})`, "/api/auth/mockStart");
   }
   const session: MockSession = {
     ticket: token,

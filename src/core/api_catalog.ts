@@ -21,7 +21,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { staicliHome } from "./config.ts";
-import { HttpClient, HotelByteError } from "./http.ts";
+import { HttpClient, HotelByteError, isLoginRejected } from "./http.ts";
 
 // ── catalog types ───────────────────────────────────────────────────────
 
@@ -47,6 +47,23 @@ export interface MethodMeta {
 export interface ApiCatalogCtx {
   env: () => string;
   client: () => Promise<HttpClient>;
+  /** Called when the server rejects the login: returns a client from a new sign-in, or throws what has to be done. */
+  relogin?: (rejected: HttpClient, error: HotelByteError) => Promise<HttpClient>;
+}
+
+/**
+ * POST through ctx.client(); when the server rejects the login, resend once
+ * with the client from ctx.relogin(). Not under /api/auth/: a 401 there is about
+ * the login in the body, and sending it twice would be two failed attempts.
+ */
+export async function postWithRelogin<T>(ctx: ApiCatalogCtx, path: string, body: unknown): Promise<T> {
+  const client = await ctx.client();
+  try {
+    return await client.post<T>(path, body);
+  } catch (e) {
+    if (!ctx.relogin || !isLoginRejected(e) || path.toLowerCase().startsWith("/api/auth/")) throw e;
+    return (await ctx.relogin(client, e)).post<T>(path, body);
+  }
 }
 
 export const CATALOG_ENDPOINT = "/api/view/getApiPaths";
@@ -96,8 +113,7 @@ function writeCache(env: string, methods: MethodMeta[]): CatalogCache {
  * also accepted (defensive forward compatibility).
  */
 export async function fetchCatalog(ctx: ApiCatalogCtx): Promise<MethodMeta[]> {
-  const client = await ctx.client();
-  const resp = await client.post<unknown>(CATALOG_ENDPOINT, { type: "", limit: 0 });
+  const resp = await postWithRelogin<unknown>(ctx, CATALOG_ENDPOINT, { type: "", limit: 0 });
   const methods = extractMethodMetas(resp);
   if (!methods) {
     throw new HotelByteError(

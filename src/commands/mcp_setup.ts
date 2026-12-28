@@ -22,7 +22,9 @@ import {
   DEFAULT_AGENT_IDLE_SECONDS,
   getBearerTicket,
   issueAgentToken,
+  renewDemoTicket,
   resolveEndpoint,
+  signInHint,
 } from "../core/mcp_bridge.ts";
 import { DEMO_CREDENTIALS } from "../core/config.ts";
 import { DEMO_UPGRADE_HINT } from "../core/demo_upgrade.ts";
@@ -112,7 +114,7 @@ export function appendCodexToml(existingRaw: string | null, command = "hbcli", m
   return (existingRaw ?? "") + section;
 }
 
-async function verifyEndpoint(endpoint: string, token: string): Promise<{ ok: boolean; detail: string }> {
+async function verifyEndpoint(endpoint: string, token: string): Promise<{ ok: boolean; detail: string; status?: number }> {
   try {
     const resp = await fetch(endpoint, {
       method: "POST",
@@ -127,7 +129,7 @@ async function verifyEndpoint(endpoint: string, token: string): Promise<{ ok: bo
       }),
     });
     if (resp.ok) return { ok: true, detail: `initialize → HTTP ${resp.status}` };
-    return { ok: false, detail: `initialize → HTTP ${resp.status} ${resp.statusText}` };
+    return { ok: false, detail: `initialize → HTTP ${resp.status} ${resp.statusText}`, status: resp.status };
   } catch (err) {
     return { ok: false, detail: `initialize failed: ${err instanceof Error ? err.message : String(err)}` };
   }
@@ -286,7 +288,14 @@ export function createMcpSetupCommand(ctx: Ctx): Command {
 
       // Live verify: initialize through the same path the agent will use.
       const verifyToken = spec.kind === "token" ? pastedToken : sessionToken;
-      const verify = await verifyEndpoint(endpoint, verifyToken);
+      let verify = await verifyEndpoint(endpoint, verifyToken);
+      if (verify.status === 401 && demoMode && spec.kind !== "token") {
+        // `mcp serve --demo` signs in again by itself, so the check does too.
+        verify = await renewDemoTicket(env).then(
+          (renewed) => verifyEndpoint(endpoint, renewed.ticket!),
+          (e) => ({ ok: false, detail: `demo sign-in failed: ${e.message}` }),
+        );
+      }
       report.verified = verify.ok;
       report.verifyDetail = verify.detail;
 
@@ -314,8 +323,8 @@ export function createMcpSetupCommand(ctx: Ctx): Command {
       console.log(`\nhotelbyte MCP setup — ${spec.label} (env=${env})\n`);
       steps.forEach((s) => console.log(`  ${s}`));
       console.log(`\n  Connection check: ${verify.ok ? "✓ " : "✗ "}${verify.detail}`);
-      if (!verify.ok) {
-        console.log("  The endpoint rejected the probe — check credentials (`hbcli auth set-credentials`) and try again.");
+      if (verify.status === 401 && !demoMode) {
+        console.log(`  The endpoint rejected the login — ${signInHint(profile)} and try again.`);
       }
       console.log("");
     });

@@ -35,6 +35,7 @@ import {
   loadCatalog,
   methodNameFromPath,
   normalizeApiPath,
+  postWithRelogin,
   type ApiCatalogCtx,
   type MethodMeta,
 } from "./api_catalog.ts";
@@ -273,9 +274,7 @@ async function toolCall(params: Record<string, unknown>, opts: LocalMcpOptions):
   }
 
   try {
-    const client = await opts.ctx.client();
-    const resp = await client.post(target, body);
-    return toolOk(resp);
+    return toolOk(await postWithRelogin(opts.ctx, target, body));
   } catch (e) {
     return toolErrorFrom(e);
   }

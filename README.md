@@ -211,6 +211,7 @@ Agent config (Claude Code `.mcp.json`, Cursor, Codex):
 - Zero secrets in agent config — the ticket stays in the CLI credential store (chmod 600); agent config holds only the command line.
 - Transport-only bridge: tool schemas always come from the remote `tools/list`; the gateway never hardcodes them (no drift).
 - Diagnostics go to stderr; stdout is the protocol channel.
+- The server drops a login that goes unused (24 hours by default). With `--demo` the gateway then signs in again by itself and resends the request. For your own login, or a token you pass in, it answers the request with what to do, such as the `hbcli auth login` command to run; do that, then restart the connector.
 
 ### Try the shared sandbox, then use your own tenant
 

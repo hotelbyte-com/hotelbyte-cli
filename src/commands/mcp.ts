@@ -25,11 +25,14 @@ import {
   DEFAULT_AGENT_IDLE_SECONDS,
   getBearerTicket,
   issueAgentToken,
+  renewDemoTicket,
   resolveEndpoint,
   runStdioBridge,
+  signInHint,
 } from "../core/mcp_bridge.ts";
+import type { Profile } from "../core/config.ts";
 import { runLocalMcpServer } from "../core/mcp_local.ts";
-import { HttpClient } from "../core/http.ts";
+import { HttpClient, isLoginRejected } from "../core/http.ts";
 import { DEMO_UPGRADE_HINT } from "../core/demo_upgrade.ts";
 import type { ApiCatalogCtx } from "../core/api_catalog.ts";
 
@@ -48,15 +51,33 @@ export function createMcpCommand(ctx: Ctx): Command {
       const env = ctx.env();
       if (opts.demo) console.error(DEMO_UPGRADE_HINT);
 
+      // The demo login of this process. A refusal is remembered instead of
+      // retried: repeated ones lock an identity, and everyone shares this one.
+      let demo: Profile | undefined;
+      let refused: unknown;
+      const signInDemo = async (renew: boolean): Promise<Profile> => {
+        if (demo && !renew) return demo;
+        if (refused) throw refused;
+        if (renew) console.error("hbcli mcp: demo login expired, signing in again");
+        try {
+          demo = renew ? await renewDemoTicket(env) : (await getBearerTicket(env, { demo: true })).profile;
+          return demo;
+        } catch (e) {
+          if (isLoginRejected(e)) refused = e;
+          throw e;
+        }
+      };
+
       // --local: in-process tool server (architecture D4). Auth stays lazy —
       // resolve the ticket per tool call so initialize/tools/list (and
       // portal.catalog on a cached catalog) work before/without credentials.
       if (opts.local) {
         const localCtx: ApiCatalogCtx = {
           env: ctx.env,
-          client: async () => {
-            const { profile } = await getBearerTicket(env, { demo: opts.demo });
-            return new HttpClient(profile);
+          client: async () => new HttpClient(opts.demo ? await signInDemo(false) : (await getBearerTicket(env)).profile),
+          relogin: async (rejected, e) => {
+            if (opts.demo) return new HttpClient(await signInDemo(true));
+            throw new Error(`${e.message}; if your login has expired, ${signInHint(rejected.profile)}`);
           },
         };
         console.error(
@@ -74,6 +95,14 @@ export function createMcpCommand(ctx: Ctx): Command {
       const { token: storedToken, profile } = await getBearerTicket(env, { demo: opts.demo });
       const endpoint = resolveEndpoint(profile, opts.url);
       const token = opts.token ?? storedToken;
+      // Only the demo login is renewed unattended. A personal one may be out of
+      // date, so that trying it locks the account, or may be another user's by
+      // now, and a token passed in is the caller's: there, say what to do.
+      const renew = async (): Promise<string> => {
+        if (opts.token !== undefined) throw new Error("pass a new --token, then restart this connector");
+        if (!opts.demo) throw new Error(`${signInHint(profile)}, then restart this connector`);
+        return (await signInDemo(true)).ticket!;
+      };
 
       // stdout is the protocol channel: every diagnostic goes to stderr.
       console.error(`hbcli mcp gateway → ${endpoint} (env=${env})`);
@@ -83,7 +112,7 @@ export function createMcpCommand(ctx: Ctx): Command {
       const write = (line: string) => process.stdout.write(line + "\n");
       const log = (msg: string) => console.error(msg);
 
-      await runStdioBridge(endpoint, token, lines, write, log, opts.timeoutMs);
+      await runStdioBridge(endpoint, token, lines, write, log, opts.timeoutMs, renew);
     });
 
   mcp

@@ -30,6 +30,11 @@ export class HotelByteError extends Error {
   }
 }
 
+/** The server rejected the login: HTTP 401, or its business code in a 200 envelope. */
+export function isLoginRejected(e: unknown): e is HotelByteError {
+  return e instanceof HotelByteError && (e.status === 401 || e.status === 1_00_00_0401);
+}
+
 /** Result of a raw-byte POST (streaming endpoints). */
 export interface RawResponse {
   bytes: Uint8Array;
