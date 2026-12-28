@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, afterAll } from "bun:test";
-import { existsSync, rmSync, mkdirSync, mkdtempSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
@@ -502,6 +502,25 @@ describe("portal.call", () => {
     expect(payload.error).toContain("portal.catalog");
   });
 
+  // /api/auth/: a 401 is about the login in the body; twice would be two failed attempts.
+  for (const [path, renewals] of [["trade/tenant/listOrder", 1], ["auth/login", 0]] as const) {
+    it(`a rejected login on ${path} is renewed ${renewals} time(s)`, async () => {
+      const m = stubFetch((_call, n) =>
+        n === 1 ? { code: 1_00_00_0401, msg: "authentication denied", data: null } : { code: 0, msg: "ok", data: { fine: true } });
+      const ctx = unitCtx();
+      let renewed = 0;
+      ctx.relogin = async () => { renewed++; return ctx.client(); };
+      try {
+        const resp = await dispatchLocalMessage(callFrame(43, "portal.call", { path, confirm: true }), { ctx });
+        expect(renewed).toBe(renewals);
+        expect(m.captured).toHaveLength(1 + renewals);
+        expect(toolPayload(resp).isError).toBe(renewals === 0);
+      } finally {
+        m.restore();
+      }
+    });
+  }
+
   it("API errors from the endpoint surface as tool errors (not swallowed)", async () => {
     const m = stubFetch((call) => {
       if (call.url.endsWith(CATALOG_ENDPOINT)) return catalogResp();
@@ -522,6 +541,7 @@ describe("portal.call", () => {
 // ── subprocess end-to-end: `hbcli mcp serve --local --demo` ─────────────
 
 const serverCalls: { path: string; auth?: string | null; body: any }[] = [];
+let refuseSignIn = false;
 
 const server = Bun.serve({
   port: 0,
@@ -531,6 +551,9 @@ const server = Bun.serve({
       let body: any = {};
       try { body = text ? JSON.parse(text) : {}; } catch { /* keep {} */ }
       serverCalls.push({ path: url.pathname, auth: req.headers.get("authorization"), body });
+      if (req.headers.get("authorization") === "Bearer expired-ticket" || (refuseSignIn && url.pathname === "/api/auth/ticket")) {
+        return Response.json({ code: 1_00_00_0401, msg: "authentication denied", data: null }, { status: 401 });
+      }
       switch (url.pathname) {
         case "/api/auth/ticket":
           if (body.appKey === "hotelbyte_api_demo" && body.appSecret === "hotelbyte_api_demo") {
@@ -541,6 +564,8 @@ const server = Bun.serve({
           return Response.json({ code: 0, msg: "ok", data: UNIT_METHODS });
         case "/api/trade/tenant/listOrder":
           return Response.json({ code: 0, msg: "ok", data: { orders: [{ id: "o-1" }] } });
+        case "/api/trade/tenant/advisorOnly":
+          return Response.json({ code: 1_00_00_0401, msg: "advisor login required", data: null }, { status: 401 });
         case "/api/trade/tenant/labelOrder":
           return Response.json({ code: 0, msg: "ok", data: { labeled: true } });
         default:
@@ -559,9 +584,9 @@ const CLI_PATH = join(import.meta.dir, "..", "src", "cli.ts");
 // "bun" being on PATH (tests/cli.test.ts precedent).
 const BUN_BIN = process.execPath;
 
-function runServeLocal(inputLines: string[], home: string, extraArgs: string[] = []): Promise<{ stdout: string; stderr: string; exitCode: number | null }> {
+function runServeLocal(inputLines: string[], home: string, identity: string[] = ["--demo"]): Promise<{ stdout: string; stderr: string; exitCode: number | null }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(BUN_BIN, ["run", CLI_PATH, "mcp", "serve", "--local", "--demo", ...extraArgs], {
+    const child = spawn(BUN_BIN, ["run", CLI_PATH, "mcp", "serve", "--local", ...identity], {
       stdio: ["pipe", "pipe", "pipe"],
       env: {
         ...process.env,
@@ -586,6 +611,54 @@ function runServeLocal(inputLines: string[], home: string, extraArgs: string[] =
 }
 
 describe("mcp serve --local (subprocess stdio, demo identity)", () => {
+  /** Two calls in a row to one server; the second one reads orders, and so does the first unless told otherwise. */
+  async function readOrders(saved: string, identity?: string[], first: Record<string, unknown> = { path: "trade/tenant/listOrder" }): Promise<any[]> {
+    const home = mkdtempSync(join(tmpdir(), "hbcli-mcp-local-"));
+    serverCalls.length = 0;
+    try {
+      writeFileSync(join(home, "credentials.json"), saved);
+      const calls = [first, { path: "trade/tenant/listOrder" }].map((args, i) => JSON.stringify(callFrame(i + 1, "portal.call", args)));
+      const r = await runServeLocal(calls, home, identity);
+      expect(readFileSync(join(home, "credentials.json"), "utf8")).toBe(saved);
+      return r.stdout.trim().split("\n").map((l) => toolPayload(JSON.parse(l)));
+    } finally {
+      refuseSignIn = false;
+      rmSync(home, { recursive: true, force: true });
+    }
+  }
+  const expired = JSON.stringify({ "demo:uat": { ticket: "expired-ticket" }, "portal:uat": { username: "ops@example.com", ticket: "expired-ticket" } });
+
+  it("signs in again once when the saved demo login has expired", async () => {
+    for (const { payload } of await readOrders(expired)) expect(payload.orders[0].id).toBe("o-1");
+    expect(serverCalls.map((c) => c.path)).toEqual([
+      CATALOG_ENDPOINT, "/api/auth/ticket", CATALOG_ENDPOINT, "/api/trade/tenant/listOrder", "/api/trade/tenant/listOrder",
+    ]);
+  }, 30_000);
+
+  for (const [name, saved] of [["an expired", expired], ["no", "{}"]]) {
+    it(`does not repeat a demo sign-in the server refused, with ${name} saved login`, async () => {
+      refuseSignIn = true;
+      for (const { payload } of await readOrders(saved)) expect(payload.error).toContain("/api/auth/ticket");
+      expect(serverCalls.filter((c) => c.path === "/api/auth/ticket")).toHaveLength(1);
+    }, 30_000);
+  }
+
+  it("keeps using a live demo login after a sign-in the server refused", async () => {
+    refuseSignIn = true;
+    const live = JSON.stringify({ "demo:uat": { ticket: "demo-local-ticket" } });
+    const [refused, orders] = await readOrders(live, undefined, { path: "trade/tenant/advisorOnly", confirm: true });
+    expect(refused.payload.error).toContain("/api/auth/ticket");
+    expect(orders.payload.orders[0].id).toBe("o-1");
+  }, 30_000);
+
+  it("leaves an expired personal login alone and says what to do", async () => {
+    for (const { payload } of await readOrders(expired, [])) {
+      expect(payload.error).toContain("authentication denied");
+      expect(payload.error).toContain('run "HOTELBYTE_ENV=uat hbcli auth login"');
+    }
+    expect(serverCalls.some((c) => c.path.startsWith("/api/auth/"))).toBe(false);
+  }, 30_000);
+
   it("runs the full chain: initialize → tools/list → portal.catalog → portal.call guard + read", async () => {
     const home = mkdtempSync(join(tmpdir(), "hbcli-mcp-local-"));
     serverCalls.length = 0;

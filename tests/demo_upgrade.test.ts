@@ -1,14 +1,20 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+let refuseSignIn = false;
+let rejectNewTicket = false;
 
 // Transport fixture only: these responses do not assert live hotel inventory.
 const server = Bun.serve({
   port: 0,
   async fetch(req) {
     const body = await req.json() as any;
+    const auth = req.headers.get("authorization");
+    if (auth === "Bearer expired-ticket" || (rejectNewTicket && auth)) return new Response("unauthorized", { status: 401 });
     if (new URL(req.url).pathname === "/api/auth/ticket") {
+      if (refuseSignIn) return new Response("refused", { status: 401 });
       return Response.json({ code: 0, data: { ticket: "demo-test-ticket" } });
     }
     return Response.json({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2025-06-18", capabilities: {}, serverInfo: { name: "fixture", version: "1" } } });
@@ -43,6 +49,42 @@ function expectGuide(text: string) {
   expect(text).toContain(marker);
   for (const command of upgradeCommands) expect(text).toContain(command);
 }
+
+describe("setup with an expired saved login", () => {
+  async function setup(...args: string[]) {
+    const home = mkdtempSync(join(tmpdir(), "hbcli-demo-setup-"));
+    const saved = JSON.stringify({ "demo:uat": { ticket: "expired-ticket" }, "portal:uat": { username: "a@example.com", ticket: "expired-ticket" } });
+    try {
+      writeFileSync(join(home, "credentials.json"), saved);
+      const result = await run(args, home);
+      expect(result.code).toBe(0);
+      expect(existsSync(join(home, ".cursor", "mcp.json"))).toBe(true);
+      expect(readFileSync(join(home, "credentials.json"), "utf8")).toBe(saved);
+      return result.stdout;
+    } finally {
+      refuseSignIn = rejectNewTicket = false;
+      rmSync(home, { recursive: true, force: true });
+    }
+  }
+
+  it("--demo signs in again for the connection check, as the gateway will", async () => {
+    expect(JSON.parse(await setup("--json", "mcp", "setup", "cursor", "--demo")).verified).toBe(true);
+  }, 30_000);
+
+  it("--demo shows why the sign-in failed and gives no advice about personal logins", async () => {
+    refuseSignIn = true;
+    const refused = await setup("mcp", "setup", "cursor", "--demo");
+    expect(refused).toContain("✗ demo sign-in failed: [401] /api/auth/ticket: refused");
+    rejectNewTicket = true;
+    const rejected = await setup("mcp", "setup", "cursor", "--demo");
+    expect(rejected).toContain("✗ initialize → HTTP 401");
+    expect(refused + rejected).not.toContain("HOTELBYTE_ENV=");
+  }, 30_000);
+
+  it("names the command for the personal login that was rejected", async () => {
+    expect(await setup("mcp", "setup", "cursor")).toContain('run "HOTELBYTE_ENV=uat hbcli auth login"');
+  }, 30_000);
+});
 
 describe("demo upgrade guidance on actual CLI commands", () => {
   for (const local of [false, true]) {
