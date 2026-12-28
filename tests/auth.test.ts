@@ -15,8 +15,9 @@ import {
   registerTenantAccount,
   sendCustomerLoginCode,
   loginByCustomerEmailCode,
+  mockStart,
 } from "../src/core/auth.ts";
-import { HotelByteError } from "../src/core/http.ts";
+import { HotelByteError, type HttpClient } from "../src/core/http.ts";
 
 const TMP_HOME = join(import.meta.dir, ".tmp-test-home");
 
@@ -67,6 +68,13 @@ describe("extractTicket", () => {
 
   it("should throw when no ticket found", () => {
     expect(() => extractTicket({ unrelated: "field" })).toThrow(HotelByteError);
+  });
+
+  it("names the fields of an answer without a ticket, never their values", async () => {
+    const answer = { token: "", mfaSetup: { secret: "JBSWY3DP" } };
+    expect(() => extractTicket(answer)).toThrow(/fields: token, mfaSetup\)$/);
+    const client = { post: async () => answer } as unknown as HttpClient;
+    await expect(mockStart(client, "uat", { targetUserId: "1" })).rejects.toThrow(/fields: token, mfaSetup\)$/);
   });
 });
 
